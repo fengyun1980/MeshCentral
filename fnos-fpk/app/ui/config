@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "meshcentral.main": {
+      "title": "MeshCentral",
+      "icon": "images/icon-{0}.png",
+      "type": "url",
+      "protocol": "https",
+      "port": "8443",
+      "url": "/",
+      "allUsers": true
+    }
+  }
+}

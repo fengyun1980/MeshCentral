@@ -1,0 +1,50 @@
+[
+  {
+    "stepTitle": "运行环境",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "MeshCentral 需要 Node.js 22.21.1 或更高版本。<br>安装前会自动检测飞牛系统中已有的 Node.js；若未检测到，安装会被中止并提示。请先在飞牛应用中心安装 Node.js 22，或在下方填写 node 可执行文件的绝对路径。"
+      },
+      {
+        "type": "text",
+        "field": "node_path",
+        "label": "Node.js 路径（留空则自动检测）",
+        "initValue": ""
+      }
+    ]
+  },
+  {
+    "stepTitle": "服务设置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "MeshCentral 使用 HTTPS 提供服务，端口固定为 8443（agent 也连接该端口），Intel AMT 的 MPS 端口为 4433。<br>首次访问时浏览器会提示自签名证书不受信任，接受后即可正常使用。"
+      },
+      {
+        "type": "text",
+        "field": "server_name",
+        "label": "服务器域名或 IP（用于证书，留空使用主机名）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^[A-Za-z0-9._:-]*$",
+            "message": "只能包含字母、数字、点、下划线、冒号和横线"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "title",
+        "label": "站点名称",
+        "initValue": "MeshCentral"
+      },
+      {
+        "type": "switch",
+        "field": "new_accounts",
+        "label": "允许新用户注册",
+        "initValue": "true"
+      }
+    ]
+  }
+]

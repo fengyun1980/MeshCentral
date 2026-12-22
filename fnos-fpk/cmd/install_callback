@@ -1,0 +1,28 @@
+#!/bin/bash
+# 安装后初始化数据目录与配置
+set -u
+
+APPDEST="${TRIM_APPDEST:?TRIM_APPDEST 未设置}"
+ETC_DIR="${TRIM_PKGETC:?TRIM_PKGETC 未设置}"
+
+fail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+[ -d "$APPDEST/meshcentral" ] || fail "程序文件解压失败，未找到 meshcentral 目录。"
+[ -f "$APPDEST/scripts/link-dirs.sh" ] || fail "安装包不完整，缺少 scripts/link-dirs.sh。"
+
+chmod +x "$APPDEST"/scripts/*.sh 2>/dev/null || true
+
+# 向导里指定了 node 路径时，以向导为准
+if [ -n "${wizard_node_path:-}" ] && [ -x "${wizard_node_path}" ]; then
+    printf '%s\n' "$wizard_node_path" > "$ETC_DIR/node_path"
+fi
+
+bash "$APPDEST/scripts/link-dirs.sh" || fail "初始化数据目录失败。"
+bash "$APPDEST/scripts/gen-config.sh" || fail "生成 MeshCentral 配置失败。"
+
+exit 0

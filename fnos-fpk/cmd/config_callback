@@ -1,0 +1,25 @@
+#!/bin/bash
+# 配置后：按向导值重新生成配置并重启应用
+set -u
+
+APPDEST="${TRIM_APPDEST:?TRIM_APPDEST 未设置}"
+CMDDIR="$(cd "$(dirname "$0")" && pwd)"
+
+fail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+# 配置向导里改用其他 node 路径时同步保存
+if [ -n "${wizard_node_path:-}" ] && [ -x "${wizard_node_path}" ]; then
+    printf '%s\n' "$wizard_node_path" > "${TRIM_PKGETC:?}/node_path"
+fi
+
+FORCE=1 bash "$APPDEST/scripts/gen-config.sh" || fail "生成 MeshCentral 配置失败。"
+
+bash "$CMDDIR/main" stop >/dev/null 2>&1 || true
+bash "$CMDDIR/main" start >/dev/null 2>&1 || true
+
+exit 0

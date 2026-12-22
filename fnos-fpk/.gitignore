@@ -1,0 +1,3 @@
+app/meshcentral/
+*.fpk
+dist/

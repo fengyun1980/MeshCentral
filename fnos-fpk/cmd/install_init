@@ -1,0 +1,64 @@
+#!/bin/bash
+# 安装前检测 Node.js 运行时（MeshCentral 要求 >= 22.21.1）
+set -u
+
+ETC_DIR="${TRIM_PKGETC:-${TRIM_PKGVAR:-/tmp}}"
+mkdir -p "$ETC_DIR" 2>/dev/null || true
+
+fail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+version_ok() {
+    local v="$1" major minor patch
+    v="${v#v}"
+    major="$(printf '%s' "$v" | cut -d. -f1)"
+    minor="$(printf '%s' "$v" | cut -d. -f2)"
+    patch="$(printf '%s' "$v" | cut -d. -f3 | cut -d- -f1 | cut -d+ -f1)"
+    case "$major" in ''|*[!0-9]*) return 1 ;; esac
+    case "$minor" in ''|*[!0-9]*) minor=0 ;; esac
+    case "$patch" in ''|*[!0-9]*) patch=0 ;; esac
+    if [ "$major" -gt 22 ]; then return 0; fi
+    [ "$major" -eq 22 ] || return 1
+    if [ "$minor" -gt 21 ]; then return 0; fi
+    [ "$minor" -eq 21 ] || return 1
+    [ "$patch" -ge 1 ] && return 0
+    return 1
+}
+
+CANDIDATES=()
+if [ -n "${wizard_node_path:-}" ]; then CANDIDATES+=("$wizard_node_path"); fi
+if [ -f "$ETC_DIR/node_path" ]; then CANDIDATES+=("$(cat "$ETC_DIR/node_path" 2>/dev/null)"); fi
+CANDIDATES+=("$(command -v node 2>/dev/null || true)")
+CANDIDATES+=(/usr/local/bin/node /usr/bin/node /opt/node/bin/node /opt/nodejs/bin/node /usr/local/node/bin/node)
+
+FOUND=""
+SEEN_VER=""
+for candidate in "${CANDIDATES[@]}"; do
+    [ -n "$candidate" ] || continue
+    [ -x "$candidate" ] || continue
+    ver="$("$candidate" -v 2>/dev/null)" || continue
+    [ -n "$ver" ] || continue
+    [ -z "$SEEN_VER" ] && SEEN_VER="$ver"
+    if version_ok "$ver"; then
+        FOUND="$candidate"
+        FOUND_VER="$ver"
+        break
+    fi
+done
+
+if [ -z "$FOUND" ]; then
+    if [ -n "$SEEN_VER" ]; then
+        fail "检测到的 Node.js 版本为 $SEEN_VER，低于 MeshCentral 要求的 22.21.1。
+请先在飞牛应用中心安装 Node.js 22（或更高版本），再重新安装本应用；也可在安装向导的“Node.js 路径”中填写 node 可执行文件的绝对路径。"
+    else
+        fail "未检测到 Node.js。
+MeshCentral 需要 Node.js 22.21.1 或更高版本。请先在飞牛应用中心安装 Node.js 22，再重新安装本应用；也可在安装向导的“Node.js 路径”中填写 node 可执行文件的绝对路径。"
+    fi
+fi
+
+printf '%s\n' "$FOUND" > "$ETC_DIR/node_path"
+exit 0

@@ -1,0 +1,4 @@
+#!/bin/bash
+# 配置前：无需处理，向导值通过环境变量传入 config_callback
+set -u
+exit 0

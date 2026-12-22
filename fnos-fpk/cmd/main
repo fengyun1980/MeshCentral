@@ -1,0 +1,94 @@
+#!/bin/bash
+# MeshCentral 启停与状态检查
+set -u
+
+APPNAME="${TRIM_APPNAME:-meshcentral}"
+APPDEST="${TRIM_APPDEST:-/var/apps/$APPNAME/target}"
+DATA_DIR="${TRIM_PKGVAR:-/var/apps/$APPNAME/var}"
+ETC_DIR="${TRIM_PKGETC:-/var/apps/$APPNAME/etc}"
+RUNTIME="$APPDEST/meshcentral"
+PID_FILE="$DATA_DIR/app.pid"
+LOG_FILE="$DATA_DIR/meshcentral.log"
+OUT_FILE="$DATA_DIR/server.log"
+
+fail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+resolve_node() {
+    local candidate
+    if [ -f "$ETC_DIR/node_path" ]; then
+        candidate="$(cat "$ETC_DIR/node_path" 2>/dev/null)"
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
+    fi
+    candidate="$(command -v node 2>/dev/null || true)"
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
+    return 1
+}
+
+running_pid() {
+    local pid
+    [ -f "$PID_FILE" ] || return 1
+    pid="$(tr -dc '0-9' < "$PID_FILE")"
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    printf '%s' "$pid"
+}
+
+start_app() {
+    if running_pid >/dev/null; then return 0; fi
+
+    [ -f "$RUNTIME/meshcentral.js" ] || fail "MeshCentral 程序文件缺失，请重新安装应用。"
+
+    local node_bin
+    node_bin="$(resolve_node)" || fail "未检测到 Node.js 22.21.1 或更高版本，MeshCentral 无法启动。
+请先在飞牛应用中心安装 Node.js 22，或在应用配置中填写 node 路径。"
+
+    mkdir -p "$DATA_DIR"
+    if [ ! -f "$DATA_DIR/meshcentral-data/config.json" ]; then
+        TRIM_APPDEST="$APPDEST" TRIM_PKGVAR="$DATA_DIR" TRIM_PKGETC="$ETC_DIR" \
+            bash "$APPDEST/scripts/gen-config.sh" || fail "生成 MeshCentral 配置失败。"
+    fi
+
+    cd "$RUNTIME" || fail "无法进入程序目录。"
+    nohup "$node_bin" meshcentral.js --log "$LOG_FILE" >> "$OUT_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    sleep 5
+
+    if ! running_pid >/dev/null; then
+        rm -f "$PID_FILE"
+        fail "MeshCentral 启动失败，请查看日志 $OUT_FILE 与 $LOG_FILE。"
+    fi
+    return 0
+}
+
+stop_app() {
+    local pid i child children alive
+    pid="$(running_pid)" || { rm -f "$PID_FILE"; return 0; }
+    # MeshCentral 会以父进程监管一个 --launch 子进程，两个都要停掉
+    children="$(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
+    kill "$pid" $children 2>/dev/null || true
+    for i in $(seq 1 20); do
+        alive=0
+        for child in $pid $children; do
+            kill -0 "$child" 2>/dev/null && alive=1
+        done
+        [ "$alive" -eq 0 ] && break
+        sleep 1
+    done
+    kill -9 "$pid" $children 2>/dev/null || true
+    rm -f "$PID_FILE"
+    return 0
+}
+
+case "${1:-}" in
+    start)  start_app; exit 0 ;;
+    stop)   stop_app; exit 0 ;;
+    status)
+        if running_pid >/dev/null; then exit 0; else exit 3; fi
+        ;;
+    *)      exit 1 ;;
+esac

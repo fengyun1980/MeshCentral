@@ -1,0 +1,7 @@
+#!/bin/bash
+# 卸载前停止 MeshCentral
+set -u
+
+CMDDIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "$CMDDIR/main" ]; then bash "$CMDDIR/main" stop >/dev/null 2>&1 || true; fi
+exit 0

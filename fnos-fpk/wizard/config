@@ -1,0 +1,41 @@
+[
+  {
+    "stepTitle": "服务设置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "修改后将重新生成 MeshCentral 配置并重启应用。手动编辑过的 meshcentral-data/config.json 会被覆盖，但用户数据、设备与证书保持不动。"
+      },
+      {
+        "type": "text",
+        "field": "server_name",
+        "label": "服务器域名或 IP（用于证书，留空使用主机名）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^[A-Za-z0-9._:-]*$",
+            "message": "只能包含字母、数字、点、下划线、冒号和横线"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "title",
+        "label": "站点名称",
+        "initValue": "MeshCentral"
+      },
+      {
+        "type": "switch",
+        "field": "new_accounts",
+        "label": "允许新用户注册",
+        "initValue": "true"
+      },
+      {
+        "type": "text",
+        "field": "node_path",
+        "label": "Node.js 路径（留空则自动检测）",
+        "initValue": ""
+      }
+    ]
+  }
+]
