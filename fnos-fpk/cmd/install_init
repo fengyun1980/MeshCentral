@@ -66,8 +66,11 @@ for c in \
     /root/.nvm/versions/node/*/bin/node \
     /home/*/.nvm/versions/node/*/bin/node \
     /usr/local/n/versions/node/*/bin/node \
-    /usr/local/apps/@appcenter/*/target/bin/node \
+    /vol*/@appcenter/*/bin/node \
     /vol*/@appcenter/*/target/bin/node \
+    /vol*/@appcenter/*/*/bin/node \
+    /usr/local/apps/@appcenter/*/bin/node \
+    /usr/local/apps/@appcenter/*/target/bin/node \
     /vol*/@appdata/*/bin/node; do
     [ -e "$c" ] && add_candidate "$c"
 done
@@ -75,7 +78,7 @@ done
 # 5. 兜底搜索（限时，避免拖慢安装）
 if command -v timeout >/dev/null 2>&1; then
     while IFS= read -r c; do add_candidate "$c"; done <<EOF
-$(timeout 10 find /usr/local /opt /usr/trim /root/.nvm /home -maxdepth 6 -type f -name node 2>/dev/null | head -20)
+$(timeout 12 find /usr/local /opt /usr/trim /root/.nvm /home /vol*/@appcenter -maxdepth 5 -type f -name node 2>/dev/null | head -30)
 EOF
 fi
 
