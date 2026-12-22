@@ -48,10 +48,9 @@ start_app() {
 请先在飞牛应用中心安装 Node.js 22，或在应用配置中填写 node 路径。"
 
     mkdir -p "$DATA_DIR"
-    if [ ! -f "$DATA_DIR/meshcentral-data/config.json" ]; then
-        TRIM_APPDEST="$APPDEST" TRIM_PKGVAR="$DATA_DIR" TRIM_PKGETC="$ETC_DIR" \
-            bash "$APPDEST/scripts/gen-config.sh" || fail "生成 MeshCentral 配置失败。"
-    fi
+    # 每次启动都刷新配置与证书副本（飞牛证书续期后可直接生效）
+    TRIM_APPDEST="$APPDEST" TRIM_PKGVAR="$DATA_DIR" TRIM_PKGETC="$ETC_DIR" \
+        bash "$APPDEST/scripts/gen-config.sh" || fail "生成 MeshCentral 配置失败。"
 
     cd "$RUNTIME" || fail "无法进入程序目录。"
     nohup "$node_bin" meshcentral.js --log "$LOG_FILE" >> "$OUT_FILE" 2>&1 &

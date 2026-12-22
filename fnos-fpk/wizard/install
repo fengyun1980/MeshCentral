@@ -64,12 +64,18 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "填写 PEM 格式的证书（含中间证书的 fullchain）与未加密私钥的绝对路径，安装时会导入到应用数据目录并用于 HTTPS。<br>留空则使用 MeshCentral 自签证书。域名会从证书 CN 自动读取，需与上一步填写的一致。"
+        "helpText": "可直接使用飞牛系统里已配置的证书（读取 /usr/trim 下的证书与私钥，按证书 CN 自动匹配域名）。<br>也可手动填写 PEM 格式证书（含中间证书的 fullchain）与未加密私钥的绝对路径。都留空则使用 MeshCentral 自签证书。"
+      },
+      {
+        "type": "switch",
+        "field": "use_system_cert",
+        "label": "自动使用飞牛系统证书（未找到则用自签）",
+        "initValue": "true"
       },
       {
         "type": "text",
         "field": "cert_file",
-        "label": "证书文件路径（fullchain.crt / fullchain.pem）",
+        "label": "或手动指定证书路径（留空则不指定）",
         "initValue": "",
         "rules": [
           {
@@ -81,7 +87,7 @@
       {
         "type": "text",
         "field": "cert_key",
-        "label": "私钥文件路径（.key / .pem，不加密）",
+        "label": "或手动指定私钥路径（留空则不指定）",
         "initValue": "",
         "rules": [
           {

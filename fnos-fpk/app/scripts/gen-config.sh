@@ -1,5 +1,5 @@
 #!/bin/bash
-# 生成 MeshCentral 配置、导入自定义证书与应用入口配置
+# 生成 MeshCentral 配置、导入证书（支持飞牛系统证书）与应用入口配置
 # 调用方可传入向导变量（wizard_*）、FORCE=1 强制刷新站点设置
 set -u
 
@@ -46,17 +46,18 @@ if [ ! -x "$NODE_BIN" ]; then
     exit 1
 fi
 
-FORCE="${FORCE:-0}" "$NODE_BIN" - "$CONFIG_FILE" "$UI_CONFIG" "$PORT" <<'JS' || exit 1
+FORCE="${FORCE:-0}" "$NODE_BIN" - "$CONFIG_FILE" "$UI_CONFIG" "$PORT" "$ETC_DIR" <<'JS' || exit 1
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const [, , configFile, uiConfigFile, portArg] = process.argv;
+const [, , configFile, uiConfigFile, portArg, etcDir] = process.argv;
 
 const port = parseInt(portArg, 10) || 8443;
 const force = process.env.FORCE === '1';
 const clean = (v) => String(v == null ? '' : v).replace(/[\r\n]/g, '').trim();
 const isHost = (v) => /^[A-Za-z0-9._:-]{1,253}$/.test(v);
+const sourceFile = path.join(etcDir, 'cert_source');
 
 // 主机名不含点时 MeshCentral 会进入 LAN-only 模式，补上 .local 以保持混合模式
 function defaultHost() {
@@ -65,17 +66,10 @@ function defaultHost() {
   return hn.includes('.') ? hn : hn + '.local';
 }
 
-// settings.cert 是证书的域名（CN），不是文件路径；证书本体固定放在 datapath 下
-function importCertificate(dataPath) {
-  const certFile = clean(process.env.wizard_cert_file);
-  const keyFile = clean(process.env.wizard_cert_key);
-  if (!certFile && !keyFile) return null;
-  if (!certFile || !keyFile) throw new Error('证书文件与私钥文件需要同时填写。');
-
-  for (const file of [certFile, keyFile]) {
-    if (!fs.existsSync(file)) throw new Error('文件不存在：' + file);
-  }
-
+// 读取并校验证书/私钥，返回 PEM 与域名
+function loadPair(certFile, keyFile) {
+  if (!fs.existsSync(certFile)) throw new Error('证书文件不存在：' + certFile);
+  if (!fs.existsSync(keyFile)) throw new Error('私钥文件不存在：' + keyFile);
   const certPem = fs.readFileSync(certFile, 'utf8').trim();
   const keyPem = fs.readFileSync(keyFile, 'utf8').trim();
   if (certPem.indexOf('-----BEGIN CERTIFICATE-----') !== 0) throw new Error('证书不是 PEM 格式（需要包含完整证书链的 fullchain 文件）：' + certFile);
@@ -91,17 +85,145 @@ function importCertificate(dataPath) {
   if (!x509.checkPrivateKey(keyObject)) throw new Error('证书与私钥不匹配，请确认两者配套。');
   if (x509.validTo && new Date(x509.validTo) < new Date()) throw new Error('证书已于 ' + x509.validTo + ' 过期。');
 
-  fs.mkdirSync(dataPath, { recursive: true });
-  fs.writeFileSync(path.join(dataPath, 'webserver-cert-public.crt'), certPem + '\n', { mode: 0o644 });
-  fs.writeFileSync(path.join(dataPath, 'webserver-cert-private.key'), keyPem + '\n', { mode: 0o600 });
-
   const match = /CN=([^\n,]+)/.exec(x509.subject);
-  return match ? match[1].trim() : null;
+  return { certPem, keyPem, cn: match ? match[1].trim() : null };
+}
+
+function writePair(dataPath, pair) {
+  fs.mkdirSync(dataPath, { recursive: true });
+  fs.writeFileSync(path.join(dataPath, 'webserver-cert-public.crt'), pair.certPem + '\n', { mode: 0o644 });
+  fs.writeFileSync(path.join(dataPath, 'webserver-cert-private.key'), pair.keyPem + '\n', { mode: 0o600 });
+}
+
+function writeSource(certFile, keyFile, type) {
+  try { fs.writeFileSync(sourceFile, [certFile, keyFile, type].join('\n') + '\n'); } catch (ex) { }
+}
+
+function readSource() {
+  try {
+    const lines = fs.readFileSync(sourceFile, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean);
+    if (lines.length >= 2) return { cert: lines[0], key: lines[1], type: lines[2] || 'manual' };
+  } catch (ex) { }
+  return null;
+}
+
+// 在飞牛系统里寻找已配置的证书：先看证书配置文件，再兜底扫描证书目录
+function detectSystemCert() {
+  const certPaths = [];
+  const seen = new Set();
+  const add = (p) => {
+    if (!p || seen.has(p)) return;
+    seen.add(p);
+    if (!/\.(crt|pem)$/i.test(p)) return;
+    try { if (fs.statSync(p).isFile()) certPaths.push(p); } catch (ex) { }
+  };
+
+  for (const conf of ['/usr/trim/etc/network_gateway_cert.conf', '/usr/trim/etc/network_cert_all.conf']) {
+    try {
+      const text = fs.readFileSync(conf, 'utf8');
+      const found = text.match(/\/[A-Za-z0-9._\-\/]+\.(?:crt|pem)/g) || [];
+      for (const p of found) add(p);
+    } catch (ex) { }
+  }
+
+  const base = '/usr/trim/var/trim_connect/ssls';
+  try {
+    for (const domain of fs.readdirSync(base)) {
+      const domainDir = path.join(base, domain);
+      let ids = [];
+      try { ids = fs.readdirSync(domainDir); } catch (ex) { continue; }
+      for (const id of ids) {
+        const certDir = path.join(domainDir, id);
+        let files = [];
+        try {
+          if (!fs.statSync(certDir).isDirectory()) continue;
+          files = fs.readdirSync(certDir);
+        } catch (ex) { continue; }
+        const full = files.find((f) => f.toLowerCase() === 'fullchain.crt');
+        if (full) add(path.join(certDir, full));
+        const leaf = files.find((f) => /\.(crt|pem)$/i.test(f) && f.toLowerCase() !== 'fullchain.crt');
+        if (leaf) add(path.join(certDir, leaf));
+      }
+    }
+  } catch (ex) { }
+
+  for (const certFile of certPaths) {
+    const keyFile = findKeyFor(certFile);
+    if (!keyFile) continue;
+    try { return { cert: certFile, key: keyFile, pair: loadPair(certFile, keyFile) }; } catch (ex) { }
+  }
+  return null;
+}
+
+function findKeyFor(certFile) {
+  const dir = path.dirname(certFile);
+  const stem = path.basename(certFile).replace(/\.(crt|pem)$/i, '');
+  const candidates = [path.join(dir, stem + '.key'), path.join(dir, stem + '.pem')];
+  try {
+    for (const file of fs.readdirSync(dir)) {
+      if (/\.key$/i.test(file)) candidates.push(path.join(dir, file));
+    }
+  } catch (ex) { }
+  for (const candidate of candidates) {
+    try { if (fs.statSync(candidate).isFile()) return candidate; } catch (ex) { }
+  }
+  return null;
 }
 
 function main() {
   const dataPath = path.dirname(configFile);
-  const certCN = importCertificate(dataPath);
+  const manualCert = clean(process.env.wizard_cert_file);
+  const manualKey = clean(process.env.wizard_cert_key);
+  const systemFlag = clean(process.env.wizard_use_system_cert);
+
+  let certCN = null;
+  // 仅刷新已记录的证书来源时不去改 settings.cert，避免覆盖用户手填的域名
+  let refreshOnly = false;
+
+  if (manualCert || manualKey) {
+    if (!manualCert || !manualKey) throw new Error('证书文件与私钥文件需要同时填写。');
+    const pair = loadPair(manualCert, manualKey);
+    writePair(dataPath, pair);
+    writeSource(manualCert, manualKey, 'manual');
+    certCN = pair.cn;
+  } else if (systemFlag === 'true') {
+    // 明确要求使用飞牛系统证书：找不到时回退自签，不阻断安装
+    const found = detectSystemCert();
+    if (found) {
+      writePair(dataPath, found.pair);
+      writeSource(found.cert, found.key, 'system');
+      certCN = found.pair.cn;
+    }
+  } else {
+    const source = readSource();
+    if (source) {
+      // 仅刷新已记录的来源：不改 settings.cert，避免覆盖用户手填的域名
+      refreshOnly = true;
+      let refreshed = false;
+      let lastError = null;
+      try {
+        const pair = loadPair(source.cert, source.key);
+        writePair(dataPath, pair);
+        certCN = pair.cn;
+        refreshed = true;
+      } catch (ex) { lastError = ex; }
+
+      // 飞牛重新上传证书后目录会换随机数，原路径失效时重新扫描一次
+      if (!refreshed && source.type === 'system') {
+        const found = detectSystemCert();
+        if (found) {
+          writePair(dataPath, found.pair);
+          writeSource(found.cert, found.key, 'system');
+          certCN = found.pair.cn;
+          refreshed = true;
+        }
+      }
+
+      if (!refreshed && !fs.existsSync(path.join(dataPath, 'webserver-cert-public.crt'))) {
+        throw new Error('证书来源已不可用：' + (lastError ? lastError.message : source.cert));
+      }
+    }
+  }
 
   let config = {};
   if (fs.existsSync(configFile)) {
@@ -125,10 +247,10 @@ function main() {
   const providedHost = clean(process.env.wizard_server_name);
   if (isHost(providedHost)) {
     settings.cert = providedHost;
-  } else if (certCN) {
+  } else if (certCN && !refreshOnly) {
     settings.cert = certCN;
   } else if (!settings.cert) {
-    settings.cert = defaultHost();
+    settings.cert = certCN || defaultHost();
   }
   config.settings = settings;
 
@@ -148,7 +270,7 @@ function main() {
   const uiConfig = {
     '.url': {
       'meshcentral.main': {
-        'title': root.title || title,
+        'title': root.title || title || 'MeshCentral',
         'icon': 'images/icon-{0}.png',
         'type': 'url',
         'protocol': 'https',
@@ -175,7 +297,7 @@ try {
 JS
 
 # 安装脚本可能以 root 运行，把生成的文件交还给应用用户
-if [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_GROUPNAME:-}" ]; then
+if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_GROUPNAME:-}" ]; then
     chown -R "$TRIM_USERNAME:$TRIM_GROUPNAME" "$DATA_DIR/meshcentral-data" "$APPDEST/ui" 2>/dev/null || true
 fi
 

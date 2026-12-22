@@ -67,6 +67,12 @@
         ]
       },
       {
+        "type": "switch",
+        "field": "use_system_cert",
+        "label": "重新导入飞牛系统证书（覆盖当前证书）",
+        "initValue": "false"
+      },
+      {
         "type": "text",
         "field": "node_path",
         "label": "Node.js 路径（留空则自动检测）",
