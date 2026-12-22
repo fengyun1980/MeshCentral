@@ -238,6 +238,7 @@ function main() {
     redirPort: 0,          // 不占用 80，避免与飞牛系统跳转端口冲突
     mpsPort: 4433,         // Intel AMT MPS
     selfUpdate: false,     // 由 fpk 统一升级，禁用内置自更新
+    agentTimeStampServer: false, // 不访问时间戳服务器，避免内网/离线环境启动时长时间等待
     tlsOffload: false,
     compression: true
   });
