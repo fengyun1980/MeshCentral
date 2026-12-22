@@ -45,6 +45,7 @@
     "express": "4.22.3",
     "express-handlebars": "8.0.5",
     "express-ws": "5.0.2",
+    "https-proxy-agent": "7.0.6",
     "ipcheck": "0.1.0",
     "minimist": "1.2.8",
     "multiparty": "4.3.0",
