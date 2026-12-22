@@ -111,6 +111,17 @@ MeshCentral 需要 Node.js 22.21.1 或更高版本。请先在飞牛应用中心
     fi
 fi
 
+# 以应用用户身份确认 node 可执行，提前暴露权限问题（root 安装时）
+if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && id "$TRIM_USERNAME" >/dev/null 2>&1; then
+    if ! su -s /bin/sh "$TRIM_USERNAME" -c "'$FOUND' -v" >/dev/null 2>&1; then
+        fail "检测到的 Node.js 无法被应用用户 $TRIM_USERNAME 执行：
+$FOUND
+通常是该目录权限受限（应用中心应用私有目录）。请任选一种后重新安装：
+1) SSH 执行：sudo chmod -R o+rX $(dirname "$(dirname "$FOUND")")
+2) 把 Node.js 装到 /usr/local 下，并在安装向导的“Node.js 路径”中填写其 node 绝对路径。"
+    fi
+fi
+
 # 端口检测：向导自定义 > 上次保存 > manifest 默认
 PORT_CHOICE="${wizard_port:-}"
 if [ -z "$PORT_CHOICE" ] && [ -f "$ETC_DIR/port" ]; then

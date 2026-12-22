@@ -23,6 +23,13 @@ if [ -n "${wizard_node_path:-}" ] && [ -x "${wizard_node_path}" ]; then
 fi
 
 bash "$APPDEST/scripts/link-dirs.sh" || fail "初始化数据目录失败。"
-bash "$APPDEST/scripts/gen-config.sh" || fail "生成 MeshCentral 配置失败。"
+
+if ! bash "$APPDEST/scripts/gen-config.sh"; then
+    # gen-config 会把具体原因写入 TRIM_TEMP_LOGFILE，只有它没写时才用通用提示
+    if [ ! -s "${TRIM_TEMP_LOGFILE:-/dev/null}" ]; then
+        fail "生成 MeshCentral 配置失败。请 SSH 执行 bash \"$APPDEST/scripts/gen-config.sh\" 查看具体错误。"
+    fi
+    exit 1
+fi
 
 exit 0

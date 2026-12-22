@@ -46,7 +46,18 @@ if [ ! -x "$NODE_BIN" ]; then
     exit 1
 fi
 
-FORCE="${FORCE:-0}" "$NODE_BIN" - "$CONFIG_FILE" "$UI_CONFIG" "$PORT" "$ETC_DIR" <<'JS' || exit 1
+# 先确认 node 能被当前用户执行，避免只显示“配置失败”
+if ! NODE_PROBE="$("$NODE_BIN" -v 2>&1)"; then
+    {
+        echo "Node.js 无法执行：$NODE_BIN"
+        echo "$NODE_PROBE"
+        echo "请确认运行应用的用户（$(id -un)）对该文件及其所在目录有执行权限，或在安装向导中改填其他 node 路径。"
+    } > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+fi
+
+NODE_ERR="$DATA_DIR/gen-config.err"
+FORCE="${FORCE:-0}" "$NODE_BIN" - "$CONFIG_FILE" "$UI_CONFIG" "$PORT" "$ETC_DIR" <<'JS' 2> "$NODE_ERR"
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -310,8 +321,13 @@ function main() {
       }
     }
   };
-  fs.mkdirSync(path.dirname(uiConfigFile), { recursive: true });
-  fs.writeFileSync(uiConfigFile, JSON.stringify(uiConfig, null, 4) + '\n');
+  try {
+    fs.mkdirSync(path.dirname(uiConfigFile), { recursive: true });
+    fs.writeFileSync(uiConfigFile, JSON.stringify(uiConfig, null, 4) + '\n');
+  } catch (ex) {
+    // 桌面入口配置写不进去不影响应用启动
+    console.error('警告：无法写入桌面入口配置 ' + uiConfigFile + '：' + (ex.message || ex));
+  }
 }
 
 try {
@@ -325,6 +341,17 @@ try {
   process.exit(1);
 }
 JS
+
+NODE_RC=$?
+if [ "$NODE_RC" -ne 0 ]; then
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ] && [ ! -s "$TRIM_TEMP_LOGFILE" ]; then
+        {
+            echo "生成 MeshCentral 配置时出错（Node.js ${NODE_PROBE:-unknown}）："
+            cat "$NODE_ERR" 2>/dev/null
+        } > "$TRIM_TEMP_LOGFILE"
+    fi
+    exit 1
+fi
 
 # 安装脚本可能以 root 运行，把生成的文件交还给应用用户
 if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_GROUPNAME:-}" ]; then
