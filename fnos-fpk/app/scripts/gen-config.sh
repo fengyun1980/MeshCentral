@@ -301,6 +301,32 @@ function main() {
   if (!root.title) root.title = title || 'MeshCentral';
   else if (force && title) root.title = title;
   if (force || root.newAccounts === undefined) root.newAccounts = newAccounts;
+
+  // 浏览器 Origin 校验：设置了 settings.cert 后 MeshCentral 只接受该域名，
+  // 用 IP 访问控制台时 WebSocket 会被判定 invalidorigin（页面提示 Invalid origin in HTTP request），
+  // 因此显式列出允许的来源：证书域名、主机名、本机所有 IPv4。
+  const allowed = new Set();
+  const addOrigin = (v) => {
+    const s = clean(v).toLowerCase().replace(/^\[|\]$/g, '');
+    if (s && /^[a-z0-9._:-]{1,253}$/.test(s)) allowed.add(s);
+  };
+  addOrigin(settings.cert);
+  addOrigin(certCN);
+  addOrigin(clean(process.env.wizard_server_name));
+  addOrigin(os.hostname());
+  addOrigin(os.hostname() + '.local');
+  addOrigin('localhost');
+  addOrigin('127.0.0.1');
+  try {
+    const ifaces = os.networkInterfaces();
+    for (const name of Object.keys(ifaces)) {
+      for (const info of (ifaces[name] || [])) {
+        if (info && !info.internal && info.address) addOrigin(info.address);
+      }
+    }
+  } catch (ex) { }
+  root.allowedorigin = Array.from(allowed);
+
   config.domains = Object.assign({}, oldDomains, { '': root });
 
   fs.writeFileSync(configFile, JSON.stringify(config, null, 4) + '\n');
