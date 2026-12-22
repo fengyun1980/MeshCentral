@@ -163,4 +163,9 @@ fi
 
 printf '%s\n' "$PORT_CHOICE" > "$ETC_DIR/port"
 printf '%s\n' "$FOUND" > "$ETC_DIR/node_path"
+# etc 目录在部分安装阶段会被重建，同时在 var 下留一份记录，运行期可兜底
+if [ -n "${TRIM_PKGVAR:-}" ]; then
+    mkdir -p "$TRIM_PKGVAR" 2>/dev/null || true
+    printf '%s\n' "$FOUND" > "$TRIM_PKGVAR/.node_path" 2>/dev/null || true
+fi
 exit 0

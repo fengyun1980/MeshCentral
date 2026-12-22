@@ -38,11 +38,8 @@ UI_CONFIG="$APPDEST/ui/config"
 
 mkdir -p "$DATA_DIR/meshcentral-data" "$DATA_DIR/meshcentral-files" "$APPDEST/ui"
 
-NODE_BIN=""
-if [ -f "$ETC_DIR/node_path" ]; then NODE_BIN="$(cat "$ETC_DIR/node_path" 2>/dev/null)"; fi
-if [ ! -x "$NODE_BIN" ]; then NODE_BIN="$(command -v node 2>/dev/null || true)"; fi
-if [ ! -x "$NODE_BIN" ]; then
-    echo "未找到 Node.js 22，无法生成 MeshCentral 配置。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+# node 探测与 install_init 共用一套逻辑，失败原因已由 find-node.sh 写入错误日志
+if ! NODE_BIN="$(bash "$SELF_DIR/find-node.sh")"; then
     exit 1
 fi
 
