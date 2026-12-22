@@ -232,6 +232,21 @@ function main() {
   if (!config || typeof config !== 'object' || Array.isArray(config)) config = {};
 
   const oldSettings = (config.settings && typeof config.settings === 'object') ? config.settings : {};
+
+  // 访问方式：all=直连+反代（默认）；loopback=仅飞牛网关访问。回源协议：https（默认）/ http（网关做 TLS 终结）
+  const accessFile = path.join(etcDir, 'access');
+  const access = { expose: 'all', proto: 'https' };
+  try {
+    const lines = fs.readFileSync(accessFile, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean);
+    if (lines[0] === 'all' || lines[0] === 'loopback') access.expose = lines[0];
+    if (lines[1] === 'https' || lines[1] === 'http') access.proto = lines[1];
+  } catch (ex) { }
+  const wantExpose = clean(process.env.wizard_web_expose);
+  if (wantExpose === 'all' || wantExpose === 'loopback') access.expose = wantExpose;
+  const wantProto = clean(process.env.wizard_gateway_proto);
+  if (wantProto === 'https' || wantProto === 'http') access.proto = wantProto;
+  try { fs.writeFileSync(accessFile, access.expose + '\n' + access.proto + '\n'); } catch (ex) { }
+
   const settings = Object.assign({}, oldSettings, {
     port,
     aliasPort: port,
@@ -239,9 +254,23 @@ function main() {
     mpsPort: 4433,         // Intel AMT MPS
     selfUpdate: false,     // 由 fpk 统一升级，禁用内置自更新
     agentTimeStampServer: false, // 不访问时间戳服务器，避免内网/离线环境启动时长时间等待
-    tlsOffload: false,
+    tlsOffload: access.proto === 'http',
     compression: true
   });
+
+  if (access.expose === 'loopback') { settings.portBind = '127.0.0.1'; } else { delete settings.portBind; }
+
+  // 仅反代访问或 HTTP 回源时，web 端口不能再承载 agent，给 agent 单独开 TLS 端口
+  if (access.expose === 'loopback' || access.proto === 'http') {
+    settings.agentPort = 8444;
+    settings.agentPortTls = true;
+    settings.agentAliasPort = 8444;
+  } else {
+    delete settings.agentPort;
+    delete settings.agentPortTls;
+    delete settings.agentAliasPort;
+  }
+
   if (!settings.sessionKey) settings.sessionKey = crypto.randomBytes(24).toString('base64');
 
   // 域名优先级：向导填写 > 证书 CN > 已保存值 > 主机名
@@ -274,7 +303,7 @@ function main() {
         'title': root.title || title || 'MeshCentral',
         'icon': 'images/icon-{0}.png',
         'type': 'url',
-        'protocol': 'https',
+        'protocol': access.proto === 'http' ? 'http' : 'https',
         'port': String(port),
         'url': '/',
         'allUsers': true

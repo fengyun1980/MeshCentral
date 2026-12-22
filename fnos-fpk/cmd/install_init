@@ -131,6 +131,25 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$PORT_CHOICE") 2>/dev/null; then
     fail "端口 $PORT_CHOICE 已被占用。请在安装向导中改用其他端口，或先停止占用该端口的程序后重新安装。"
 fi
 
+# 访问方式检查：仅反代或 HTTP 回源时，agent 使用独立端口 8444
+EXPOSE_CHOICE="${wizard_web_expose:-}"
+PROTO_CHOICE="${wizard_gateway_proto:-}"
+if [ -f "$ETC_DIR/access" ]; then
+    [ -z "$EXPOSE_CHOICE" ] && EXPOSE_CHOICE="$(sed -n '1p' "$ETC_DIR/access" 2>/dev/null)"
+    [ -z "$PROTO_CHOICE" ] && PROTO_CHOICE="$(sed -n '2p' "$ETC_DIR/access" 2>/dev/null)"
+fi
+[ -z "$EXPOSE_CHOICE" ] && EXPOSE_CHOICE=all
+[ -z "$PROTO_CHOICE" ] && PROTO_CHOICE=https
+
+if [ "$EXPOSE_CHOICE" = "loopback" ] || [ "$PROTO_CHOICE" = "http" ]; then
+    if [ "$PORT_CHOICE" -eq 8444 ]; then
+        fail "web 端口不能使用 8444：该端口保留给 agent 独立连接（仅反代访问或 HTTP 回源时需要）。"
+    fi
+    if (exec 3<>"/dev/tcp/127.0.0.1/8444") 2>/dev/null; then
+        fail "agent 端口 8444 已被占用。请先停止占用该端口的程序，或改用“直连 + 反代”方式安装。"
+    fi
+fi
+
 printf '%s\n' "$PORT_CHOICE" > "$ETC_DIR/port"
 printf '%s\n' "$FOUND" > "$ETC_DIR/node_path"
 exit 0

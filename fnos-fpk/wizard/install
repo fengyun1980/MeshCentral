@@ -22,6 +22,38 @@
         "helpText": "MeshCentral 使用 HTTPS 提供服务，端口可自定义（默认 8443），agent 连接的是同一个端口；4433 保留给 Intel AMT MPS，不能占用。<br>首次访问时浏览器会提示自签名证书不受信任，接受后即可正常使用。"
       },
       {
+        "type": "radio",
+        "field": "web_expose",
+        "label": "Web 访问方式",
+        "initValue": "all",
+        "options": [
+          {
+            "label": "直连 + 飞牛反向代理（监听所有网卡，两种方式都可用）",
+            "value": "all"
+          },
+          {
+            "label": "仅飞牛反向代理（web 只监听 127.0.0.1，agent 走 8444）",
+            "value": "loopback"
+          }
+        ]
+      },
+      {
+        "type": "radio",
+        "field": "gateway_proto",
+        "label": "反向代理回源协议",
+        "initValue": "https",
+        "options": [
+          {
+            "label": "HTTPS 回源（nginx 用 https 转发，推荐）",
+            "value": "https"
+          },
+          {
+            "label": "HTTP 回源（nginx 做 TLS 终结，agent 走 8444）",
+            "value": "http"
+          }
+        ]
+      },
+      {
         "type": "text",
         "field": "port",
         "label": "服务端口（1025-65535）",

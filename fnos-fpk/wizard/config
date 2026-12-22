@@ -7,6 +7,38 @@
         "helpText": "修改后将重新生成 MeshCentral 配置并重启应用。手动编辑过的 meshcentral-data/config.json 会被覆盖，但用户数据与设备保持不变；未填写新证书时，当前 HTTPS 证书继续沿用。"
       },
       {
+        "type": "radio",
+        "field": "web_expose",
+        "label": "Web 访问方式（保存后按此应用）",
+        "initValue": "all",
+        "options": [
+          {
+            "label": "直连 + 飞牛反向代理",
+            "value": "all"
+          },
+          {
+            "label": "仅飞牛反向代理（web 只监听 127.0.0.1，agent 走 8444）",
+            "value": "loopback"
+          }
+        ]
+      },
+      {
+        "type": "radio",
+        "field": "gateway_proto",
+        "label": "反向代理回源协议（保存后按此应用）",
+        "initValue": "https",
+        "options": [
+          {
+            "label": "HTTPS 回源（推荐）",
+            "value": "https"
+          },
+          {
+            "label": "HTTP 回源（nginx 做 TLS 终结，agent 走 8444）",
+            "value": "http"
+          }
+        ]
+      },
+      {
         "type": "text",
         "field": "server_name",
         "label": "服务器域名或 IP（留空保持不变）",
