@@ -1,5 +1,5 @@
 #!/bin/bash
-# 生成 MeshCentral 配置与应用入口配置
+# 生成 MeshCentral 配置、导入自定义证书与应用入口配置
 # 调用方可传入向导变量（wizard_*）、FORCE=1 强制刷新站点设置
 set -u
 
@@ -49,73 +49,134 @@ fi
 FORCE="${FORCE:-0}" "$NODE_BIN" - "$CONFIG_FILE" "$UI_CONFIG" "$PORT" <<'JS' || exit 1
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const crypto = require('crypto');
 const [, , configFile, uiConfigFile, portArg] = process.argv;
 
 const port = parseInt(portArg, 10) || 8443;
 const force = process.env.FORCE === '1';
 const clean = (v) => String(v == null ? '' : v).replace(/[\r\n]/g, '').trim();
+const isHost = (v) => /^[A-Za-z0-9._:-]{1,253}$/.test(v);
 
-// 只接受域名/IP 允许的字符，避免向导输入破坏 JSON
-const hostname = os.hostname();
-const pickHost = () => {
-  const v = clean(process.env.wizard_server_name);
-  if (/^[A-Za-z0-9._:-]{1,253}$/.test(v)) return v;
-  if (/^[A-Za-z0-9._:-]{1,253}$/.test(hostname)) {
-    // 主机名不含点时 MeshCentral 会进入 LAN-only 模式，补上 .local 以保持混合模式
-    return hostname.includes('.') ? hostname : hostname + '.local';
-  }
-  return 'meshcentral.local';
-};
-
-const host = pickHost();
-const title = clean(process.env.wizard_title) || 'MeshCentral';
-const newAccounts = (clean(process.env.wizard_new_accounts) || 'true') !== 'false';
-
-let config = {};
-if (fs.existsSync(configFile)) {
-  try { config = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch (e) { config = {}; }
+// 主机名不含点时 MeshCentral 会进入 LAN-only 模式，补上 .local 以保持混合模式
+function defaultHost() {
+  const hn = os.hostname();
+  if (!isHost(hn)) return 'meshcentral.local';
+  return hn.includes('.') ? hn : hn + '.local';
 }
-if (!config || typeof config !== 'object' || Array.isArray(config)) config = {};
 
-const oldSettings = (config.settings && typeof config.settings === 'object') ? config.settings : {};
-const settings = Object.assign({}, oldSettings, {
-  port,
-  aliasPort: port,
-  redirPort: 0,          // 不占用 80，避免与飞牛系统跳转端口冲突
-  mpsPort: 4433,         // Intel AMT MPS
-  selfUpdate: false,     // 由 fpk 统一升级，禁用内置自更新
-  tlsOffload: false,
-  compression: true
-});
-if (!settings.sessionKey) settings.sessionKey = crypto.randomBytes(24).toString('base64');
-if (force || !settings.cert) settings.cert = host;
-config.settings = settings;
+// settings.cert 是证书的域名（CN），不是文件路径；证书本体固定放在 datapath 下
+function importCertificate(dataPath) {
+  const certFile = clean(process.env.wizard_cert_file);
+  const keyFile = clean(process.env.wizard_cert_key);
+  if (!certFile && !keyFile) return null;
+  if (!certFile || !keyFile) throw new Error('证书文件与私钥文件需要同时填写。');
 
-const oldDomains = (config.domains && typeof config.domains === 'object') ? config.domains : {};
-const oldRoot = (oldDomains[''] && typeof oldDomains[''] === 'object') ? oldDomains[''] : {};
-const root = Object.assign({}, oldRoot);
-if (force || !root.title) root.title = title;
-if (force || root.newAccounts === undefined) root.newAccounts = newAccounts;
-config.domains = Object.assign({}, oldDomains, { '': root });
-
-fs.writeFileSync(configFile, JSON.stringify(config, null, 4) + '\n');
-
-const uiConfig = {
-  '.url': {
-    'meshcentral.main': {
-      'title': root.title || title,
-      'icon': 'images/icon-{0}.png',
-      'type': 'url',
-      'protocol': 'https',
-      'port': String(port),
-      'url': '/',
-      'allUsers': true
-    }
+  for (const file of [certFile, keyFile]) {
+    if (!fs.existsSync(file)) throw new Error('文件不存在：' + file);
   }
-};
-fs.mkdirSync(require('path').dirname(uiConfigFile), { recursive: true });
-fs.writeFileSync(uiConfigFile, JSON.stringify(uiConfig, null, 4) + '\n');
+
+  const certPem = fs.readFileSync(certFile, 'utf8').trim();
+  const keyPem = fs.readFileSync(keyFile, 'utf8').trim();
+  if (certPem.indexOf('-----BEGIN CERTIFICATE-----') !== 0) throw new Error('证书不是 PEM 格式（需要包含完整证书链的 fullchain 文件）：' + certFile);
+  if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(keyPem)) throw new Error('私钥不是 PEM 格式（暂不支持 .pfx / 加密私钥）：' + keyFile);
+
+  let x509, keyObject;
+  try {
+    x509 = new crypto.X509Certificate(certPem);
+    keyObject = crypto.createPrivateKey(keyPem);
+  } catch (ex) {
+    throw new Error('证书或私钥解析失败：' + (ex.message || ex));
+  }
+  if (!x509.checkPrivateKey(keyObject)) throw new Error('证书与私钥不匹配，请确认两者配套。');
+  if (x509.validTo && new Date(x509.validTo) < new Date()) throw new Error('证书已于 ' + x509.validTo + ' 过期。');
+
+  fs.mkdirSync(dataPath, { recursive: true });
+  fs.writeFileSync(path.join(dataPath, 'webserver-cert-public.crt'), certPem + '\n', { mode: 0o644 });
+  fs.writeFileSync(path.join(dataPath, 'webserver-cert-private.key'), keyPem + '\n', { mode: 0o600 });
+
+  const match = /CN=([^\n,]+)/.exec(x509.subject);
+  return match ? match[1].trim() : null;
+}
+
+function main() {
+  const dataPath = path.dirname(configFile);
+  const certCN = importCertificate(dataPath);
+
+  let config = {};
+  if (fs.existsSync(configFile)) {
+    try { config = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch (ex) { config = {}; }
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) config = {};
+
+  const oldSettings = (config.settings && typeof config.settings === 'object') ? config.settings : {};
+  const settings = Object.assign({}, oldSettings, {
+    port,
+    aliasPort: port,
+    redirPort: 0,          // 不占用 80，避免与飞牛系统跳转端口冲突
+    mpsPort: 4433,         // Intel AMT MPS
+    selfUpdate: false,     // 由 fpk 统一升级，禁用内置自更新
+    tlsOffload: false,
+    compression: true
+  });
+  if (!settings.sessionKey) settings.sessionKey = crypto.randomBytes(24).toString('base64');
+
+  // 域名优先级：向导填写 > 证书 CN > 已保存值 > 主机名
+  const providedHost = clean(process.env.wizard_server_name);
+  if (isHost(providedHost)) {
+    settings.cert = providedHost;
+  } else if (certCN) {
+    settings.cert = certCN;
+  } else if (!settings.cert) {
+    settings.cert = defaultHost();
+  }
+  config.settings = settings;
+
+  const title = clean(process.env.wizard_title);
+  const newAccounts = (clean(process.env.wizard_new_accounts) || 'true') !== 'false';
+
+  const oldDomains = (config.domains && typeof config.domains === 'object') ? config.domains : {};
+  const oldRoot = (oldDomains[''] && typeof oldDomains[''] === 'object') ? oldDomains[''] : {};
+  const root = Object.assign({}, oldRoot);
+  if (!root.title) root.title = title || 'MeshCentral';
+  else if (force && title) root.title = title;
+  if (force || root.newAccounts === undefined) root.newAccounts = newAccounts;
+  config.domains = Object.assign({}, oldDomains, { '': root });
+
+  fs.writeFileSync(configFile, JSON.stringify(config, null, 4) + '\n');
+
+  const uiConfig = {
+    '.url': {
+      'meshcentral.main': {
+        'title': root.title || title,
+        'icon': 'images/icon-{0}.png',
+        'type': 'url',
+        'protocol': 'https',
+        'port': String(port),
+        'url': '/',
+        'allUsers': true
+      }
+    }
+  };
+  fs.mkdirSync(path.dirname(uiConfigFile), { recursive: true });
+  fs.writeFileSync(uiConfigFile, JSON.stringify(uiConfig, null, 4) + '\n');
+}
+
+try {
+  main();
+} catch (ex) {
+  const message = (ex && ex.message) ? ex.message : String(ex);
+  if (process.env.TRIM_TEMP_LOGFILE) {
+    try { fs.writeFileSync(process.env.TRIM_TEMP_LOGFILE, message + '\n'); } catch (ignore) { }
+  }
+  console.error(message);
+  process.exit(1);
+}
 JS
+
+# 安装脚本可能以 root 运行，把生成的文件交还给应用用户
+if [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_GROUPNAME:-}" ]; then
+    chown -R "$TRIM_USERNAME:$TRIM_GROUPNAME" "$DATA_DIR/meshcentral-data" "$APPDEST/ui" 2>/dev/null || true
+fi
 
 exit 0

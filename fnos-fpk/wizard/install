@@ -36,7 +36,7 @@
       {
         "type": "text",
         "field": "server_name",
-        "label": "服务器域名或 IP（用于证书，留空使用主机名）",
+        "label": "服务器域名或 IP（需与证书一致，留空取证书 CN 或主机名）",
         "initValue": "",
         "rules": [
           {
@@ -56,6 +56,39 @@
         "field": "new_accounts",
         "label": "允许新用户注册",
         "initValue": "true"
+      }
+    ]
+  },
+  {
+    "stepTitle": "域名证书（可选）",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "填写 PEM 格式的证书（含中间证书的 fullchain）与未加密私钥的绝对路径，安装时会导入到应用数据目录并用于 HTTPS。<br>留空则使用 MeshCentral 自签证书。域名会从证书 CN 自动读取，需与上一步填写的一致。"
+      },
+      {
+        "type": "text",
+        "field": "cert_file",
+        "label": "证书文件路径（fullchain.crt / fullchain.pem）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^(/.*)?$",
+            "message": "请填写绝对路径"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "cert_key",
+        "label": "私钥文件路径（.key / .pem，不加密）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^(/.*)?$",
+            "message": "请填写绝对路径"
+          }
+        ]
       }
     ]
   }

@@ -4,12 +4,12 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "修改后将重新生成 MeshCentral 配置并重启应用。手动编辑过的 meshcentral-data/config.json 会被覆盖，但用户数据、设备与证书保持不动。"
+        "helpText": "修改后将重新生成 MeshCentral 配置并重启应用。手动编辑过的 meshcentral-data/config.json 会被覆盖，但用户数据与设备保持不变；未填写新证书时，当前 HTTPS 证书继续沿用。"
       },
       {
         "type": "text",
         "field": "server_name",
-        "label": "服务器域名或 IP（用于证书，留空使用主机名）",
+        "label": "服务器域名或 IP（留空保持不变）",
         "initValue": "",
         "rules": [
           {
@@ -33,14 +33,38 @@
       {
         "type": "text",
         "field": "title",
-        "label": "站点名称",
-        "initValue": "MeshCentral"
+        "label": "站点名称（留空保持不变）",
+        "initValue": ""
       },
       {
         "type": "switch",
         "field": "new_accounts",
         "label": "允许新用户注册",
         "initValue": "true"
+      },
+      {
+        "type": "text",
+        "field": "cert_file",
+        "label": "新证书文件路径（留空沿用现有证书）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^(/.*)?$",
+            "message": "请填写绝对路径"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "cert_key",
+        "label": "新私钥文件路径（留空沿用现有私钥）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^(/.*)?$",
+            "message": "请填写绝对路径"
+          }
+        ]
       },
       {
         "type": "text",
