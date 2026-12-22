@@ -14,6 +14,7 @@ fail() {
 chmod +x "$APPDEST"/scripts/*.sh 2>/dev/null || true
 
 bash "$APPDEST/scripts/link-dirs.sh" || fail "重建数据目录链接失败。"
-bash "$APPDEST/scripts/gen-config.sh" || fail "更新 MeshCentral 配置失败。"
+# FORCE=1：升级时按新的默认值刷新站点设置（含默认关闭注册），可用应用配置再打开
+FORCE=1 bash "$APPDEST/scripts/gen-config.sh" || fail "更新 MeshCentral 配置失败。"
 
 exit 0

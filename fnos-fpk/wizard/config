@@ -71,8 +71,8 @@
       {
         "type": "switch",
         "field": "new_accounts",
-        "label": "允许新用户注册",
-        "initValue": "true"
+        "label": "允许新用户注册（默认关闭，仅管理员创建账号）",
+        "initValue": "false"
       },
       {
         "type": "text",

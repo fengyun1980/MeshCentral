@@ -293,7 +293,9 @@ function main() {
   config.settings = settings;
 
   const title = clean(process.env.wizard_title);
-  const newAccounts = (clean(process.env.wizard_new_accounts) || 'true') !== 'false';
+  // 默认关闭注册：首个管理员账号创建后，登录页不再出现“创建一个”入口
+  const newAccountsRaw = clean(process.env.wizard_new_accounts).toLowerCase();
+  const newAccounts = ['true', '1', 'on', 'yes'].indexOf(newAccountsRaw) >= 0;
 
   const oldDomains = (config.domains && typeof config.domains === 'object') ? config.domains : {};
   const oldRoot = (oldDomains[''] && typeof oldDomains[''] === 'object') ? oldDomains[''] : {};
