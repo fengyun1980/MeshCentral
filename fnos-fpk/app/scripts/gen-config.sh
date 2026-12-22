@@ -7,7 +7,31 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 APPDEST="${TRIM_APPDEST:-$(dirname "$SELF_DIR")}"
 DATA_DIR="${TRIM_PKGVAR:?TRIM_PKGVAR 未设置}"
 ETC_DIR="${TRIM_PKGETC:-$DATA_DIR}"
+
+fail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true; fi
+    exit 1
+}
+
+port_valid() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    if [ "$1" -lt 1025 ] || [ "$1" -gt 65535 ] || [ "$1" -eq 4433 ]; then return 1; fi
+    return 0
+}
+
+# 端口优先级：配置向导 > 安装时保存的端口 > manifest 默认端口
 PORT="${TRIM_SERVICE_PORT:-8443}"
+if [ -f "$ETC_DIR/port" ]; then
+    SAVED_PORT="$(tr -dc '0-9' < "$ETC_DIR/port" 2>/dev/null || true)"
+    if port_valid "$SAVED_PORT"; then PORT="$SAVED_PORT"; fi
+fi
+if [ -n "${wizard_port:-}" ]; then
+    if ! port_valid "$wizard_port"; then
+        fail "端口 ${wizard_port} 不可用：请填写 1025-65535 之间的端口，且不要使用 4433（Intel AMT MPS 端口）。"
+    fi
+    PORT="$wizard_port"
+fi
+printf '%s\n' "$PORT" > "$ETC_DIR/port" 2>/dev/null || true
 
 CONFIG_FILE="$DATA_DIR/meshcentral-data/config.json"
 UI_CONFIG="$APPDEST/ui/config"

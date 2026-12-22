@@ -19,7 +19,19 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "MeshCentral 使用 HTTPS 提供服务，端口固定为 8443（agent 也连接该端口），Intel AMT 的 MPS 端口为 4433。<br>首次访问时浏览器会提示自签名证书不受信任，接受后即可正常使用。"
+        "helpText": "MeshCentral 使用 HTTPS 提供服务，端口可自定义（默认 8443），agent 连接的是同一个端口；4433 保留给 Intel AMT MPS，不能占用。<br>首次访问时浏览器会提示自签名证书不受信任，接受后即可正常使用。"
+      },
+      {
+        "type": "text",
+        "field": "port",
+        "label": "服务端口（1025-65535）",
+        "initValue": "8443",
+        "rules": [
+          {
+            "pattern": "^[0-9]{4,5}$",
+            "message": "请填写 1025-65535 之间的端口号"
+          }
+        ]
       },
       {
         "type": "text",

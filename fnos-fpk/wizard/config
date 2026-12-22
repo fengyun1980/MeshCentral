@@ -20,6 +20,18 @@
       },
       {
         "type": "text",
+        "field": "port",
+        "label": "服务端口（留空保持不变）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^([0-9]{4,5})?$",
+            "message": "请填写 1025-65535 之间的端口号"
+          }
+        ]
+      },
+      {
+        "type": "text",
         "field": "title",
         "label": "站点名称",
         "initValue": "MeshCentral"

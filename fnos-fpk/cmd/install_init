@@ -60,5 +60,26 @@ MeshCentral 需要 Node.js 22.21.1 或更高版本。请先在飞牛应用中心
     fi
 fi
 
+# 端口检测：向导自定义 > 上次保存 > manifest 默认
+PORT_CHOICE="${wizard_port:-}"
+if [ -z "$PORT_CHOICE" ] && [ -f "$ETC_DIR/port" ]; then
+    PORT_CHOICE="$(tr -dc '0-9' < "$ETC_DIR/port" 2>/dev/null || true)"
+fi
+[ -z "$PORT_CHOICE" ] && PORT_CHOICE="${TRIM_SERVICE_PORT:-8443}"
+
+case "$PORT_CHOICE" in
+    ''|*[!0-9]*) fail "端口 $PORT_CHOICE 不合法：请填写 1025-65535 之间的数字端口。" ;;
+esac
+if [ "$PORT_CHOICE" -lt 1024 ]; then
+    fail "端口 $PORT_CHOICE 不可用：应用以普通用户运行，无法监听 1024 以下端口。请改用 1025-65535 之间的端口。"
+fi
+if [ "$PORT_CHOICE" -gt 65535 ] || [ "$PORT_CHOICE" -eq 4433 ]; then
+    fail "端口 $PORT_CHOICE 不可用：请使用 1025-65535 之间的端口，且不要占用 4433（Intel AMT MPS 端口）。"
+fi
+if (exec 3<>"/dev/tcp/127.0.0.1/$PORT_CHOICE") 2>/dev/null; then
+    fail "端口 $PORT_CHOICE 已被占用。请在安装向导中改用其他端口，或先停止占用该端口的程序后重新安装。"
+fi
+
+printf '%s\n' "$PORT_CHOICE" > "$ETC_DIR/port"
 printf '%s\n' "$FOUND" > "$ETC_DIR/node_path"
 exit 0
