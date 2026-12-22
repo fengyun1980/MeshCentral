@@ -57,10 +57,25 @@ cp -a "$SRC_DIR/package.json" "$SRC_DIR/LICENSE" "$SRC_DIR/readme.md" \
       "$SRC_DIR/sample-config.json" "$SRC_DIR/sample-config-advanced.json" "$RUNTIME_DST/"
 chmod +x "$RUNTIME_DST/bin/meshcentral"
 
-# 3. 权限
+# 3. 界面翻译：MeshCentral 仓库不自带 views/translations，需从 translate/translate.json 预生成
+LANGS="${FNPK_LANGS:-zh-chs zh-cht}"
+if [ ! -f "$RUNTIME_DST/views/translations/default_zh-chs.handlebars" ]; then
+    echo "==> 生成界面翻译（首次较慢）"
+    (cd "$RUNTIME_DST" && NODE_OPTIONS=--max-old-space-size=2048 node meshcentral.js --translate >/dev/null 2>&1 || true)
+    rm -rf "$RUNTIME_DST/meshcentral-data"
+fi
+for f in "$RUNTIME_DST"/views/translations/*_zh-*.handlebars; do
+    [ -e "$f" ] || continue
+    keep=0
+    for l in $LANGS; do case "$(basename "$f")" in *"_$l.handlebars") keep=1 ;; esac; done
+    [ "$keep" = 1 ] || rm -f "$f"
+done
+echo "==> 界面语言：$LANGS（$(ls "$RUNTIME_DST/views/translations" 2>/dev/null | wc -l) 个翻译文件）"
+
+# 4. 权限
 chmod +x cmd/* app/scripts/*.sh
 
-# 4. 临时注入版本号（构建结束后还原，避免仓库里的 manifest 被改动）
+# 5. 临时注入版本号（构建结束后还原，避免仓库里的 manifest 被改动）
 MANIFEST_BACKUP="$(mktemp)"
 cp manifest "$MANIFEST_BACKUP"
 restore_manifest() { cp -f "$MANIFEST_BACKUP" manifest; rm -f "$MANIFEST_BACKUP"; }
@@ -70,7 +85,7 @@ sed -i -E "s/^version([[:space:]]*)=.*/version\1= ${MANIFEST_VERSION}/" manifest
 sed -i -E "s/^changelog([[:space:]]*)=.*/changelog\1= 基于 MeshCentral ${SRC_VERSION}，封装修订 ${PKG_REV}/" manifest
 echo "==> 注入版本：$(grep -E '^version' manifest)"
 
-# 5. 打包
+# 6. 打包
 if ! command -v fnpack >/dev/null 2>&1; then
     cat >&2 <<'EOF'
 未找到 fnpack，无法生成 .fpk。
@@ -87,7 +102,7 @@ else
     fnpack build -d .
 fi
 
-# 6. 按版本归档
+# 7. 按版本归档
 mkdir -p dist
 cp -f meshcentral.fpk "dist/meshcentral-${MANIFEST_VERSION}.fpk"
 echo "==> 完成"
