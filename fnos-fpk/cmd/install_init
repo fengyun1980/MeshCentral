@@ -29,17 +29,60 @@ version_ok() {
     return 1
 }
 
-CANDIDATES=()
-if [ -n "${wizard_node_path:-}" ]; then CANDIDATES+=("$wizard_node_path"); fi
-if [ -f "$ETC_DIR/node_path" ]; then CANDIDATES+=("$(cat "$ETC_DIR/node_path" 2>/dev/null)"); fi
-CANDIDATES+=("$(command -v node 2>/dev/null || true)")
-CANDIDATES+=(/usr/local/bin/node /usr/bin/node /opt/node/bin/node /opt/nodejs/bin/node /usr/local/node/bin/node)
-
+CANDIDATES=""
+SEEN=" "
 FOUND=""
 SEEN_VER=""
-for candidate in "${CANDIDATES[@]}"; do
+CHECKED=0
+
+add_candidate() {
+    local c="$1"
+    [ -n "$c" ] || return 0
+    case "$SEEN" in *" $c "*) return 0 ;; esac
+    SEEN="$SEEN$c "
+    CANDIDATES="$CANDIDATES$c"$'\n'
+}
+
+# 1. 向导指定 / 上次保存的路径
+[ -n "${wizard_node_path:-}" ] && add_candidate "$wizard_node_path"
+if [ -f "$ETC_DIR/node_path" ]; then add_candidate "$(cat "$ETC_DIR/node_path" 2>/dev/null)"; fi
+
+# 2. 当前 PATH 与登录 shell 的 PATH（应用中心脚本的 PATH 往往很精简）
+add_candidate "$(command -v node 2>/dev/null || true)"
+add_candidate "$(bash -lc 'command -v node' 2>/dev/null || true)"
+
+# 3. 常见安装位置
+for c in \
+    /usr/local/bin/node /usr/bin/node /bin/node \
+    /opt/node/bin/node /opt/nodejs/bin/node /usr/local/node/bin/node \
+    /usr/local/apps/@appcenter/nodejs/target/bin/node \
+    /usr/local/apps/@appcenter/NodeJS/target/bin/node; do
+    add_candidate "$c"
+done
+
+# 4. nvm / n / appcenter 应用目录（通配）
+for c in \
+    "${HOME:-/root}"/.nvm/versions/node/*/bin/node \
+    /root/.nvm/versions/node/*/bin/node \
+    /home/*/.nvm/versions/node/*/bin/node \
+    /usr/local/n/versions/node/*/bin/node \
+    /usr/local/apps/@appcenter/*/target/bin/node \
+    /vol*/@appcenter/*/target/bin/node \
+    /vol*/@appdata/*/bin/node; do
+    [ -e "$c" ] && add_candidate "$c"
+done
+
+# 5. 兜底搜索（限时，避免拖慢安装）
+if command -v timeout >/dev/null 2>&1; then
+    while IFS= read -r c; do add_candidate "$c"; done <<EOF
+$(timeout 10 find /usr/local /opt /usr/trim /root/.nvm /home -maxdepth 6 -type f -name node 2>/dev/null | head -20)
+EOF
+fi
+
+while IFS= read -r candidate; do
     [ -n "$candidate" ] || continue
     [ -x "$candidate" ] || continue
+    CHECKED=$((CHECKED + 1))
     ver="$("$candidate" -v 2>/dev/null)" || continue
     [ -n "$ver" ] || continue
     [ -z "$SEEN_VER" ] && SEEN_VER="$ver"
@@ -48,15 +91,20 @@ for candidate in "${CANDIDATES[@]}"; do
         FOUND_VER="$ver"
         break
     fi
-done
+done <<EOF
+$CANDIDATES
+EOF
 
 if [ -z "$FOUND" ]; then
     if [ -n "$SEEN_VER" ]; then
         fail "检测到的 Node.js 版本为 $SEEN_VER，低于 MeshCentral 要求的 22.21.1。
-请先在飞牛应用中心安装 Node.js 22（或更高版本），再重新安装本应用；也可在安装向导的“Node.js 路径”中填写 node 可执行文件的绝对路径。"
+请把 Node.js 升级到 22.21.1 或更高版本，再重新安装本应用；也可在安装向导的“Node.js 路径”中填写新版 node 的绝对路径。
+（已检查 $CHECKED 个路径，PATH=$PATH）"
     else
         fail "未检测到 Node.js。
-MeshCentral 需要 Node.js 22.21.1 或更高版本。请先在飞牛应用中心安装 Node.js 22，再重新安装本应用；也可在安装向导的“Node.js 路径”中填写 node 可执行文件的绝对路径。"
+MeshCentral 需要 Node.js 22.21.1 或更高版本。请先在飞牛应用中心安装 Node.js 22，再重新安装本应用。
+若已安装仍提示此项：SSH 登录后执行  which node  &&  node -v ，把输出的绝对路径填写到安装向导的“Node.js 路径”中。
+（已检查 $CHECKED 个路径，PATH=$PATH）"
     fi
 fi
 

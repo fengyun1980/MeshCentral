@@ -24,8 +24,12 @@ resolve_node() {
         candidate="$(cat "$ETC_DIR/node_path" 2>/dev/null)"
         if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
     fi
-    candidate="$(command -v node 2>/dev/null || true)"
-    if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
+    for candidate in \
+        "$(command -v node 2>/dev/null || true)" \
+        "$(bash -lc 'command -v node' 2>/dev/null || true)" \
+        /usr/local/bin/node /usr/bin/node /opt/node/bin/node /opt/nodejs/bin/node; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
+    done
     return 1
 }
 
