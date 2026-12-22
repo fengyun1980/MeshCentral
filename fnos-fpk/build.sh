@@ -1,6 +1,15 @@
 #!/bin/bash
 # 构建 MeshCentral 飞牛应用包：./build.sh
 # 依赖：Node.js（用于安装依赖）、fnpack（https://developer.fnnas.com/docs/cli/fnpack）
+#
+# 版本规则（manifest 的 version 由构建时注入，构建结束自动还原 manifest）：
+#   manifest version = <MeshCentral 版本>[-<PKG_REV>]
+#   MeshCentral 版本取自 ../package.json，可用 APP_VERSION 覆盖
+#   PKG_REV 为 fpk 封装层修订号，取自 ./PKG_REV，可用 PKG_REV 覆盖；0 表示不带后缀
+#   例：PKG_REV=3 且 MeshCentral 1.3.2 → version = 1.3.2-3
+#
+# 产物：meshcentral.fpk（fnpack 固定名）与 dist/meshcentral-<version>.fpk（按版本归档）
+# 只看版本号：VERSION_ONLY=1 ./build.sh
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -8,6 +17,25 @@ PROJECT_DIR="$(pwd)"
 SRC_DIR="$(cd .. && pwd)"
 RUNTIME_DST="app/meshcentral"
 
+SRC_VERSION="$(node -p "require('$SRC_DIR/package.json').version" 2>/dev/null || true)"
+[ -n "$SRC_VERSION" ] || { echo "无法读取 $SRC_DIR/package.json 的版本号" >&2; exit 1; }
+
+APP_VERSION="${APP_VERSION:-$SRC_VERSION}"
+PKG_REV="${PKG_REV:-$(cat PKG_REV 2>/dev/null || echo 0)}"
+case "$PKG_REV" in
+    ''|*[!0-9]*) echo "PKG_REV 必须是数字：$PKG_REV" >&2; exit 1 ;;
+esac
+if [ "$PKG_REV" = "0" ]; then
+    MANIFEST_VERSION="$APP_VERSION"
+else
+    MANIFEST_VERSION="$APP_VERSION-$PKG_REV"
+fi
+
+echo "==> MeshCentral $SRC_VERSION，封装修订 $PKG_REV → manifest version=$MANIFEST_VERSION"
+if [ "${VERSION_ONLY:-0}" = "1" ]; then
+    echo "$MANIFEST_VERSION"
+    exit 0
+fi
 echo "==> 源码目录：$SRC_DIR"
 
 # 1. 依赖（MeshCentral 依赖均为纯 JS，无需编译）
@@ -32,16 +60,18 @@ chmod +x "$RUNTIME_DST/bin/meshcentral"
 # 3. 权限
 chmod +x cmd/* app/scripts/*.sh
 
-# 4. 打包
-if command -v fnpack >/dev/null 2>&1; then
-    echo "==> fnpack 打包"
-    if [ "${FNPACK_NOSIGN:-0}" = "1" ]; then
-        fnpack build -d . --nosign
-    else
-        fnpack build -d .
-    fi
-    echo "==> 完成，产物：$PROJECT_DIR/meshcentral.fpk"
-else
+# 4. 临时注入版本号（构建结束后还原，避免仓库里的 manifest 被改动）
+MANIFEST_BACKUP="$(mktemp)"
+cp manifest "$MANIFEST_BACKUP"
+restore_manifest() { cp -f "$MANIFEST_BACKUP" manifest; rm -f "$MANIFEST_BACKUP"; }
+trap restore_manifest EXIT
+
+sed -i -E "s/^version([[:space:]]*)=.*/version\1= ${MANIFEST_VERSION}/" manifest
+sed -i -E "s/^changelog([[:space:]]*)=.*/changelog\1= 基于 MeshCentral ${SRC_VERSION}，封装修订 ${PKG_REV}/" manifest
+echo "==> 注入版本：$(grep -E '^version' manifest)"
+
+# 5. 打包
+if ! command -v fnpack >/dev/null 2>&1; then
     cat >&2 <<'EOF'
 未找到 fnpack，无法生成 .fpk。
 请从 https://developer.fnnas.com/docs/cli/fnpack 下载对应平台的可执行文件放入 PATH。
@@ -49,3 +79,17 @@ fnpack 1.3.x 默认要求开发者证书（fnpack cert import）；本地调试�
 EOF
     exit 1
 fi
+
+echo "==> fnpack 打包"
+if [ "${FNPACK_NOSIGN:-0}" = "1" ]; then
+    fnpack build -d . --nosign
+else
+    fnpack build -d .
+fi
+
+# 6. 按版本归档
+mkdir -p dist
+cp -f meshcentral.fpk "dist/meshcentral-${MANIFEST_VERSION}.fpk"
+echo "==> 完成"
+echo "    当前产物：$PROJECT_DIR/meshcentral.fpk"
+echo "    版本归档：$PROJECT_DIR/dist/meshcentral-${MANIFEST_VERSION}.fpk"
