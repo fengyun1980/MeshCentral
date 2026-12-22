@@ -72,10 +72,20 @@ for f in "$RUNTIME_DST"/views/translations/*_zh-*.handlebars; do
 done
 echo "==> 界面语言：$LANGS（$(ls "$RUNTIME_DST/views/translations" 2>/dev/null | wc -l) 个翻译文件）"
 
-# 4. 权限
+# 4. 内置默认 agent 二进制，离线安装后不再依赖 GitHub（FNPK_AGENTS=none 可跳过）
+if [ "${FNPK_AGENTS:-all}" != "none" ]; then
+    if bash ./fetch-agents.sh; then
+        cp -f cache/agents/* "$RUNTIME_DST/agents/"
+        echo "==> 已内置 $(ls cache/agents | wc -l) 个 agent 文件"
+    else
+        echo "==> 警告：部分 agent 未能下载，安装后仍会尝试联网获取" >&2
+    fi
+fi
+
+# 5. 权限
 chmod +x cmd/* app/scripts/*.sh
 
-# 5. 临时注入版本号（构建结束后还原，避免仓库里的 manifest 被改动）
+# 6. 临时注入版本号（构建结束后还原，避免仓库里的 manifest 被改动）
 MANIFEST_BACKUP="$(mktemp)"
 cp manifest "$MANIFEST_BACKUP"
 restore_manifest() { cp -f "$MANIFEST_BACKUP" manifest; rm -f "$MANIFEST_BACKUP"; }
@@ -85,7 +95,7 @@ sed -i -E "s/^version([[:space:]]*)=.*/version\1= ${MANIFEST_VERSION}/" manifest
 sed -i -E "s/^changelog([[:space:]]*)=.*/changelog\1= 基于 MeshCentral ${SRC_VERSION}，封装修订 ${PKG_REV}/" manifest
 echo "==> 注入版本：$(grep -E '^version' manifest)"
 
-# 6. 打包
+# 7. 打包
 if ! command -v fnpack >/dev/null 2>&1; then
     cat >&2 <<'EOF'
 未找到 fnpack，无法生成 .fpk。
@@ -102,7 +112,7 @@ else
     fnpack build -d .
 fi
 
-# 7. 按版本归档
+# 8. 按版本归档
 mkdir -p dist
 cp -f meshcentral.fpk "dist/meshcentral-${MANIFEST_VERSION}.fpk"
 echo "==> 完成"
